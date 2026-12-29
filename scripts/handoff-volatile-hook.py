@@ -37,7 +37,9 @@ import argparse
 import datetime
 import os
 from pathlib import Path
+import json
 import re
+import select
 import sys
 
 HEADING = "## Volatile — re-verify before use"
@@ -132,11 +134,26 @@ def ownership_line():
             "session. Confirm with `orchestrator-state.py active` (caller.owns_lease).\n\n")
 
 
+def reset_playbooks(pm_dir):
+    """After a compaction or /clear, ask for playbooks again (playbook_gate.py)."""
+    try:
+        # Never wait on a stdin nobody writes to (a terminal, a bare test run).
+        if sys.stdin.isatty() or not select.select([sys.stdin], [], [], 0.5)[0]:
+            return
+        payload = json.load(sys.stdin)
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import playbook_gate
+        playbook_gate.reset(pm_dir, payload)
+    except Exception:  # noqa: BLE001 — the banner matters more
+        pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pm-dir", type=Path, default=None)
     args, _ = parser.parse_known_args(argv)
     pm_dir = args.pm_dir or Path(os.environ.get("PM_DIR") or os.getcwd())
+    reset_playbooks(pm_dir)
     output = ownership_line() + render(pm_dir.resolve())
     if output:
         sys.stdout.write(output)

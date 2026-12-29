@@ -266,6 +266,8 @@ def install(pm_dir, framework_dir):
         framework_dir / "scripts/dispatch-role.py",
         framework_dir / "scripts/spec-body-guard.py",
         framework_dir / VOLATILE_SCRIPT,
+        framework_dir / "scripts/playbook_gate.py",
+        framework_dir / "playbooks/critique.md",
         framework_dir / "scripts/view_contract.py",
         framework_dir / "scripts/export-view-contract.py",
         framework_dir / "orchestrate.py",

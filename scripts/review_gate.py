@@ -396,7 +396,7 @@ def cmd_check_cap(args):
             f'{args.task} has used {used} {what}; the cap is {limit} ({base} from policy'
             f'{f" + {extra} granted" if extra else ""}). Escalate to the operator: redesign '
             f'(re-spec as a new task), override (review_gate.py adjudicate --outcome override / '
-            f'override-cap --reason ...), or abort. See .claude/rules/dispatch.md § Round caps.')
+            f'override-cap --reason ...), or abort. See playbooks/critique.md § Round caps.')
     print(json.dumps({'allowed': True, 'task_id': args.task, 'role': args.role,
                       'rounds_used': used, 'cap': limit}))
     return 0

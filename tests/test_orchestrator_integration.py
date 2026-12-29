@@ -51,6 +51,8 @@ class InstallerTests(unittest.TestCase):
         ):
             (scripts / name).write_text("# fixture\n")
         (self.framework / "orchestrate.py").write_text("# fixture\n")
+        shutil.copy2(SCRIPTS / "playbook_gate.py", self.framework / "scripts/playbook_gate.py")
+        shutil.copytree(SCRIPTS.parent / "playbooks", self.framework / "playbooks")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -284,6 +286,9 @@ class HookTests(unittest.TestCase):
         shutil.copy2(HOOK, self.framework / "scripts/orchestrator-hook.py")
         shutil.copy2(SCRIPTS / "plan-lint.sh", self.framework / "scripts/plan-lint.sh")
         shutil.copy2(SCRIPTS / "spec-body-guard.py", self.framework / "scripts/spec-body-guard.py")
+        shutil.copy2(SCRIPTS / "playbook_gate.py", self.framework / "scripts/playbook_gate.py")
+        shutil.copy2(VOLATILE, self.framework / "scripts/handoff-volatile-hook.py")
+        shutil.copytree(SCRIPTS.parent / "playbooks", self.framework / "playbooks")
         (self.pm / ".orchestrator/config.json").write_text(json.dumps({
             "schema_version": 1,
             "enabled": True,
@@ -412,6 +417,86 @@ class HookTests(unittest.TestCase):
         self.assertEqual(shell.returncode, 2)
         self.assertIn("reading a task-spec body", shell.stderr)
 
+    CRITIC = ("bash framework/dispatch.sh --read-only --role critic --author-model sonnet \\\n"
+              "  gpt-5.6-terra ../code/ prompts/critic-T001.md 2>&1")
+
+    def shell(self, command, **extra):
+        payload = self.payload("PreToolUse", tool="Bash", tool_input={"command": command})
+        payload.update(extra)
+        return self.invoke("codex", payload)
+
+    def session_start(self, source):
+        return run(self.framework / "scripts/handoff-volatile-hook.py", "--pm-dir", self.pm,
+                   input=json.dumps({"hook_event_name": "SessionStart", "source": source,
+                                     "session_id": "native-session-can-differ"}))
+
+    def test_critique_waits_for_its_playbook_then_passes_until_compaction(self):
+        playbook = self.framework / "playbooks/critique.md"
+        blocked = self.shell(self.CRITIC)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertIn(f"cat {playbook}", blocked.stderr)
+        together = self.shell(f"cat {playbook} && {self.CRITIC}")
+        self.assertEqual(together.returncode, 2, "reading in the same command is too late")
+        self.assertEqual(self.shell(self.CRITIC).returncode, 2)
+
+        self.assertEqual(self.shell(f"cat {playbook}").returncode, 0)
+        self.assertEqual(self.shell(self.CRITIC).returncode, 0)
+        self.assertEqual(self.shell(self.CRITIC, agent_id="sub-1").returncode, 2)
+        self.assertEqual(self.shell(self.CRITIC, session_id="other").returncode, 2)
+
+        self.session_start("resume")
+        self.assertEqual(self.shell(self.CRITIC).returncode, 0)
+        for source in ("compact", "clear"):
+            self.session_start(source)
+            self.assertEqual(self.shell(self.CRITIC).returncode, 2, source)
+            self.assertEqual(self.shell(f"cat {playbook}").returncode, 0)
+
+        playbook.write_text(playbook.read_text() + "changed\n")
+        self.assertEqual(self.shell(self.CRITIC).returncode, 2, "an updated playbook is re-read")
+        labels = [json.loads(line).get("playbook") for line in
+                  (self.pm / "logs/orchestrator-hooks.jsonl").read_text().splitlines()]
+        for label in ("critique:blocked", "critique:read", "critique:allowed"):
+            self.assertIn(label, labels)
+
+    def test_only_critique_commands_are_gated(self):
+        gated = (
+            "python3 framework/scripts/review_gate.py --pm-dir . adjudicate --task T001 --outcome proceed",
+            "python3 framework/scripts/review_gate.py --pm-dir . override-cap --task T001 --role critic",
+            "cd /x && timeout 600 bash framework/dispatch.sh --read-only --role critic m d p",
+        )
+        free = (
+            "bash framework/dispatch.sh --worktree task/T001 gpt-6-luna ../code p '' 'true' 3 fast",
+            "bash framework/dispatch.sh --read-only --role reviewer m d prompts/review-T001.md",
+            "python3 framework/scripts/review_gate.py --pm-dir . status --task T001",
+            "python3 framework/scripts/merge_gate.py --pm-dir . adjudicate --task T001",
+            "grep -n adjudicate framework/scripts/review_gate.py",
+            "git commit -m 'explain review_gate.py adjudicate'",
+        )
+        for command in gated:
+            self.assertEqual(self.shell(command).returncode, 2, command)
+        for command in free:
+            result = self.shell(command)
+            self.assertEqual(result.returncode, 0, command + result.stderr)
+
+    def test_only_a_whole_read_counts(self):
+        path = str(self.framework / "playbooks/critique.md")
+        for tool, tool_input in (
+            ("Read", {"file_path": path, "limit": 20}),
+            ("Read", {"file_path": path, "offset": 50}),
+            ("Bash", {"command": f"cat {path} | head -5"}),
+            ("Bash", {"command": f"sed -n '1,40p' {path}"}),
+            ("Bash", {"command": f"wc -c {path}"}),
+        ):
+            self.invoke("codex", self.payload("PreToolUse", tool=tool, tool_input=tool_input))
+            self.assertEqual(self.shell(self.CRITIC).returncode, 2, str(tool_input))
+        for tool, tool_input in (
+            ("Read", {"file_path": path}),
+            ("Bash", {"command": f"sed -n '1,9999p' {path}"}),
+        ):
+            self.session_start("compact")
+            self.invoke("codex", self.payload("PreToolUse", tool=tool, tool_input=tool_input))
+            self.assertEqual(self.shell(self.CRITIC).returncode, 0, str(tool_input))
+
     def test_posttool_lints_existing_plan_for_claude_and_string_codex_payloads(self):
         (self.pm / "PLAN.md").write_text("not frontmatter\n")
         claude = self.invoke("claude", self.payload("PostToolUse", tool="Write", tool_input={"file_path": "notes.md"}))
@@ -465,6 +550,8 @@ class DoctorTests(unittest.TestCase):
         ):
             (self.framework / "scripts" / name).write_text("# fixture\n")
         (self.framework / "orchestrate.py").write_text("# fixture\n")
+        shutil.copy2(SCRIPTS / "playbook_gate.py", self.framework / "scripts/playbook_gate.py")
+        shutil.copytree(SCRIPTS.parent / "playbooks", self.framework / "playbooks")
 
     def tearDown(self):
         self.temp.cleanup()

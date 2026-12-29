@@ -231,7 +231,7 @@ review_gates() {  # $1 = ledger dir
     critic|reviewer)
       if [ -z "$GATE_TASK_ID" ]; then
         echo "[dispatch] --role $PM_ROLE needs its task: pass --task T0XX or name the prompt ${PM_ROLE}-T0XX.md" >&2
-        echo "           (round caps are counted per task — framework/.claude/rules/dispatch.md § Round caps)." >&2
+        echo "           (round caps are counted per task — framework/playbooks/critique.md § Round caps)." >&2
         return 31
       fi
       # Only a well-formed id names a lock file; review_gate.py rejects any other (exit 2).
