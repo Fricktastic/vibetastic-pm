@@ -153,12 +153,11 @@ python3 framework/scripts/install-orchestrators.py --pm-dir . --framework-dir fr
 python3 framework/scripts/orchestrator-doctor.py --pm-dir . --framework-dir framework
 ```
 
-<<<<<<< HEAD
 Merges go through `scripts/merge_gate.py` (`.claude/rules/dispatch.md` § Merge gate).
 An existing project pulling framework updates should follow
 [the upgrade guide](Docs/upgrading.md): newer releases add enforced gates that refuse work an
 unmigrated project would otherwise dispatch.
-=======
+
 The installer also stamps the View v1 read projection at
 `.orchestrator/view/v1/snapshot.json`; the doctor reports it under
 `checks.view_contract_v1`. View consumers may read ONLY that directory plus the
@@ -170,7 +169,6 @@ framework. If `.orchestrator/view/install-projection-failed.json` appears after
 install, the install still succeeded (exit 0); reconstruct with the exporter or
 a subsequent installer run that makes a real change, and confirm the marker is
 gone.
->>>>>>> 275c7a8 (feat: install and diagnose the view contract)
 
 See [the shared operating guide](ORCHESTRATOR.md) for state commands, recovery, role dispatch,
 and hook limitations. [The trial protocol](Docs/codex-orchestrator-trial.md) distinguishes
