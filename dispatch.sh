@@ -741,6 +741,7 @@ ACCEPTANCE_REASON=""
 # the originally-requested primary and whether it needed rescuing so cost-report.sh can compute a
 # per-primary failure rate (the qwen3-coder-flash question — MODELS.md fast tier).
 FALLBACK_USED=false        # true once ACTIVE_MODEL switches to the fallback model
+TIMED_OUT=false            # true once any builder turn hit DISPATCH_TIMEOUT
 STALL_RETRIES_USED=0       # count of silent-stall same-model retries the primary needed
 OPENCODE_DB="${OPENCODE_DB:-$HOME/.local/share/opencode/opencode.db}"
 DIR_ABS="$(cd "$DIR" 2>/dev/null && pwd || echo "$DIR")"
@@ -868,9 +869,9 @@ print(f'{i}|{o}|{c}|{w}')" "$CLAUDE_RESULTS" 2>/dev/null)"
   if [[ "$in_tok" =~ ^[0-9]+$ ]] && [[ "$out_tok" =~ ^[0-9]+$ ]]; then
     quota_tok=$((in_tok + out_tok))
   fi
-  printf '{"ts":"%s","role":"%s","backend":"%s","prompt":"%s","model":"%s","primary_model":"%s","fallback_used":%s,"stall_retries":%s,"tier":%s,"attempts":%s,"verify_passed":%s,"verify_scope":"%s","acceptance":%s,"exit":%s,"duration_s":%s,"cost_usd":%s,"input_tokens":%s,"output_tokens":%s,"cache_read_tokens":%s,"cache_creation_tokens":%s,"reasoning_tokens":%s,"burn_proxy":%s,"quota_proxy_tokens":%s,"log":"%s"}\n' \
+  printf '{"ts":"%s","role":"%s","backend":"%s","prompt":"%s","model":"%s","primary_model":"%s","fallback_used":%s,"stall_retries":%s,"timed_out":%s,"tier":%s,"attempts":%s,"verify_passed":%s,"verify_scope":"%s","acceptance":%s,"exit":%s,"duration_s":%s,"cost_usd":%s,"input_tokens":%s,"output_tokens":%s,"cache_read_tokens":%s,"cache_creation_tokens":%s,"reasoning_tokens":%s,"burn_proxy":%s,"quota_proxy_tokens":%s,"log":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PM_ROLE:-opencode}" "$BACKEND" "$(basename "$PROMPT_FILE")" "$ACTIVE_MODEL" \
-    "$MODEL" "$FALLBACK_USED" "${STALL_RETRIES_USED:-0}" \
+    "$MODEL" "$FALLBACK_USED" "${STALL_RETRIES_USED:-0}" "$TIMED_OUT" \
     "$([ -n "$TIER" ] && printf '"%s"' "$TIER" || echo null)" \
     "${ATTEMPTS_USED:-1}" "$verify_passed" "$verify_scope" "$acceptance" "$code" "$dur" \
     "${cost_usd:-null}" "${in_tok:-null}" "${out_tok:-null}" "${cache_tok:-null}" "${cache_new_tok:-null}" "${reason_tok:-null}" \
@@ -1142,6 +1143,7 @@ capture_builder_turn() {
   [ -f "$CODEX_EVENTS" ] && events_mark="$(wc -c < "$CODEX_EVENTS" | tr -d ' ')"
   rm -f "$CLAUDE_RESULTS.turn"
   "$@" > "$out"; ec=$?
+  [ "$ec" -eq 124 ] && TIMED_OUT=true
   # Classify BEFORE the report is appended to the log: everything after log_mark is this
   # turn's backend stderr, never the builder's own prose.
   if [ "$ec" -ne 0 ] || [ ! -s "$out" ]; then
@@ -1251,6 +1253,15 @@ run_fresh_stall_guarded() {
     # retry would be refused identically. Report it; the caller exits 30.
     if [ -n "$BACKEND_UNAVAILABLE" ]; then
       [ "$ec" -eq 0 ] && ec=1
+      return "$ec"
+    fi
+
+    # Killed by DISPATCH_TIMEOUT, not stalled. `claude -p --output-format json` prints only when
+    # it finishes, so a run cut off mid-task is silent too; re-running it from scratch would
+    # spend the whole cap again on a half-edited tree. Leave it to the fallback / the PM.
+    if [ "$ec" -eq 124 ]; then
+      echo "[dispatch] $m hit the ${DISPATCH_TIMEOUT}s wall-clock cap with no output — timed out, not a stall; no same-model retry." >&2
+      echo "[dispatch] --- $m timed out after ${DISPATCH_TIMEOUT}s at $(date) ---" >> "$LOG_FILE"
       return "$ec"
     fi
 
