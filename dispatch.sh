@@ -54,9 +54,9 @@
 #   If <branch> is already checked out in ANY existing worktree (e.g. a fixup dispatch with a
 #   different prompt name onto the same PR branch), that worktree is reused instead of
 #   attempting a colliding `worktree add`.
-#   Builder credential stripping: worktree dispatches run opencode with GH_TOKEN/GITHUB_TOKEN
-#   unset and GH_CONFIG_DIR pointed at an empty dir, and the worktree's remote.origin.pushurl
-#   set (per-worktree config) to an invalid URL — builders cannot push or open PRs; the PM
+#   Builder credential stripping: every dispatch (read-only included) runs its CLI with
+#   GH_TOKEN/GITHUB_TOKEN unset and GH_CONFIG_DIR pointed at an empty dir; a worktree dispatch
+#   also has the worktree's remote.origin.pushurl set (per-worktree config) to an invalid URL — builders cannot push or open PRs; the PM
 #   pushes from the live checkout, or unsets the worktree pushurl first.
 #   opencode and the verifier both run inside the worktree, so the human's working tree and
 #   any uncommitted work are untouchable, parallel dispatches can't collide, and opencode's
@@ -465,7 +465,7 @@ target without booting a simulator.
 PREAMBLE_CODEX
   fi
   cat <<'PREAMBLE_ALL'
-Test **execution** is not yours. It happens outside your sandbox: dispatch.sh runs the
+Test **execution** is not yours. It happens outside your run: dispatch.sh runs the
 project's verify command in the parent shell after your turn and feeds any failure back to
 you for correction, and the orchestrator runs the real suite on real hardware.
 
@@ -741,12 +741,17 @@ ACCEPTANCE_REASON=""
 # the originally-requested primary and whether it needed rescuing so cost-report.sh can compute a
 # per-primary failure rate (the qwen3-coder-flash question — MODELS.md fast tier).
 FALLBACK_USED=false        # true once ACTIVE_MODEL switches to the fallback model
+TIMED_OUT=false            # true once any builder turn hit DISPATCH_TIMEOUT
 STALL_RETRIES_USED=0       # count of silent-stall same-model retries the primary needed
 OPENCODE_DB="${OPENCODE_DB:-$HOME/.local/share/opencode/opencode.db}"
 DIR_ABS="$(cd "$DIR" 2>/dev/null && pwd || echo "$DIR")"
 
 # --- Worktree isolation: builders never touch the live checkout ---
 BUILDER_ENV=(env -u PM_ORCHESTRATOR_TOKEN -u PM_ORCHESTRATOR_SESSION -u PM_ORCHESTRATOR_PROVIDER -u PM_DIR)
+# Every dispatched run is gh-unauthenticated, read-only roles included: the read-only check
+# compares the tree, so it cannot see a push, a PR or an issue comment.
+BUILDER_GH_DIR="$(mktemp -d)"
+BUILDER_ENV+=( -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$BUILDER_GH_DIR")
 if [ -n "$WORKTREE_BRANCH" ]; then
   WT_ROOT="$(dirname "$DIR_ABS")/$(basename "$DIR_ABS")-worktrees"
   WT_PATH="${WT_ROOT}/$(worktree_dirname "$WORKTREE_BRANCH")"
@@ -784,13 +789,10 @@ if [ -n "$WORKTREE_BRANCH" ]; then
   echo "[dispatch] worktree: $WT_PATH (branch ${WORKTREE_BRANCH})" >&2
 
   # Builders must not push or open PRs (issue #3) — the PM owns PR opening (dispatch.md).
-  # Enforce structurally, not by prompt: run opencode with gh unauthenticated (tokens unset,
-  # GH_CONFIG_DIR pointed at an empty dir) and poison this worktree's pushurl so `git push`
-  # fails fast. The pushurl is per-worktree config, so the live checkout and other worktrees
+  # Enforce structurally, not by prompt: gh is already unauthenticated (BUILDER_ENV above);
+  # also poison this worktree's pushurl so `git push` fails fast. The pushurl is per-worktree config, so the live checkout and other worktrees
   # are unaffected; the PM pushes from the live checkout (`git -C <project-dir> push origin
   # <branch>`) or unsets it first (`git -C <wt> config --worktree --unset remote.origin.pushurl`).
-  BUILDER_GH_DIR="$(mktemp -d)"
-  BUILDER_ENV+=( -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$BUILDER_GH_DIR")
   git -C "$WT_PATH" config extensions.worktreeConfig true 2>/dev/null || true
   git -C "$WT_PATH" config --worktree remote.origin.pushurl \
     "https://invalid.invalid/push-disabled-by-dispatch" 2>/dev/null \
@@ -802,7 +804,7 @@ fi
 HEAD_BEFORE="$(git -C "$DIR_ABS" rev-parse HEAD 2>/dev/null || true)"
 
 emit_cost() {
-  local code="$1" end_epoch dur verify_passed row cost_usd in_tok out_tok cache_tok reason_tok quota_tok
+  local code="$1" end_epoch dur verify_passed row cost_usd in_tok out_tok cache_tok cache_new_tok reason_tok quota_tok
   end_epoch="$(date +%s)"
   dur=$(( end_epoch - START_EPOCH ))
   if [ -z "$VERIFY_CMD" ]; then
@@ -816,7 +818,7 @@ emit_cost() {
   local verify_scope=verify_cmd acceptance=null
   { $READ_ONLY || [ -z "$VERIFY_CMD" ]; } && verify_scope=none
   [ -n "$ACCEPTANCE_STATE" ] && acceptance="\"$ACCEPTANCE_STATE\""
-  cost_usd=null; in_tok=null; out_tok=null; cache_tok=null; reason_tok=null
+  cost_usd=null; in_tok=null; out_tok=null; cache_tok=null; cache_new_tok=null; reason_tok=null
   case "$BACKEND" in
     opencode)
       if command -v sqlite3 >/dev/null 2>&1 && [ -r "$OPENCODE_DB" ]; then
@@ -849,7 +851,7 @@ print(f'{i}|{o}|{c}|{r}')" "$CODEX_EVENTS" 2>/dev/null)"
       if [ -r "$CLAUDE_RESULTS" ]; then
         row="$(python3 -c "
 import json,sys
-d=json.JSONDecoder(); s=open(sys.argv[1]).read(); i=o=c=0; pos=0
+d=json.JSONDecoder(); s=open(sys.argv[1]).read(); i=o=c=w=0; pos=0
 while pos < len(s):
     s2=s[pos:].lstrip()
     if not s2: break
@@ -859,21 +861,21 @@ while pos < len(s):
     pos=end
     u=obj.get('usage',{}) if isinstance(obj,dict) else {}
     i+=u.get('input_tokens',0); o+=u.get('output_tokens',0)
-    c+=u.get('cache_read_input_tokens',0)
-print(f'{i}|{o}|{c}')" "$CLAUDE_RESULTS" 2>/dev/null)"
-        [ -n "$row" ] && IFS='|' read -r in_tok out_tok cache_tok <<< "$row"
+    c+=u.get('cache_read_input_tokens',0); w+=u.get('cache_creation_input_tokens',0) or 0
+print(f'{i}|{o}|{c}|{w}')" "$CLAUDE_RESULTS" 2>/dev/null)"
+        [ -n "$row" ] && IFS='|' read -r in_tok out_tok cache_tok cache_new_tok <<< "$row"
       fi ;;
   esac
   quota_tok=null
   if [[ "$in_tok" =~ ^[0-9]+$ ]] && [[ "$out_tok" =~ ^[0-9]+$ ]]; then
     quota_tok=$((in_tok + out_tok))
   fi
-  printf '{"ts":"%s","role":"%s","backend":"%s","prompt":"%s","model":"%s","primary_model":"%s","fallback_used":%s,"stall_retries":%s,"tier":%s,"attempts":%s,"verify_passed":%s,"verify_scope":"%s","acceptance":%s,"exit":%s,"duration_s":%s,"cost_usd":%s,"input_tokens":%s,"output_tokens":%s,"cache_read_tokens":%s,"reasoning_tokens":%s,"burn_proxy":%s,"quota_proxy_tokens":%s,"log":"%s"}\n' \
+  printf '{"ts":"%s","role":"%s","backend":"%s","prompt":"%s","model":"%s","primary_model":"%s","fallback_used":%s,"stall_retries":%s,"timed_out":%s,"tier":%s,"attempts":%s,"verify_passed":%s,"verify_scope":"%s","acceptance":%s,"exit":%s,"duration_s":%s,"cost_usd":%s,"input_tokens":%s,"output_tokens":%s,"cache_read_tokens":%s,"cache_creation_tokens":%s,"reasoning_tokens":%s,"burn_proxy":%s,"quota_proxy_tokens":%s,"log":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PM_ROLE:-opencode}" "$BACKEND" "$(basename "$PROMPT_FILE")" "$ACTIVE_MODEL" \
-    "$MODEL" "$FALLBACK_USED" "${STALL_RETRIES_USED:-0}" \
+    "$MODEL" "$FALLBACK_USED" "${STALL_RETRIES_USED:-0}" "$TIMED_OUT" \
     "$([ -n "$TIER" ] && printf '"%s"' "$TIER" || echo null)" \
     "${ATTEMPTS_USED:-1}" "$verify_passed" "$verify_scope" "$acceptance" "$code" "$dur" \
-    "${cost_usd:-null}" "${in_tok:-null}" "${out_tok:-null}" "${cache_tok:-null}" "${reason_tok:-null}" \
+    "${cost_usd:-null}" "${in_tok:-null}" "${out_tok:-null}" "${cache_tok:-null}" "${cache_new_tok:-null}" "${reason_tok:-null}" \
     "${BURN_PROXY:-null}" "$quota_tok" \
     "$(basename "$LOG_FILE")" | python3 "$DISPATCH_HERE/scripts/append-cost.py" "$LOG_DIR" || echo "[dispatch] cost telemetry append failed" >&2
 }
@@ -1094,11 +1096,18 @@ print(r.get('session_id',''))" "$CLAUDE_RESULTS.turn" 2>/dev/null || true)"
   [ -n "$sid" ] && CLAUDE_SESSION_ID="$sid"
 }
 
+# `sonnet@low` -> `--effort low`. No suffix leaves the CLI's own default.
+claude_effort_args() {
+  local eff; eff="$(effort_of "$1")"
+  [ -n "$eff" ] && printf -- '--effort\n%s\n' "$eff"
+}
+
 run_claude_fresh() {
-  local spec="$1"
+  local spec="$1" args=()
+  while IFS= read -r a; do args+=("$a"); done < <(claude_effort_args "$spec")
   ( cd "$DIR" && "${TIMEOUT_PREFIX[@]}" "${BUILDER_ENV[@]}" env -u ANTHROPIC_API_KEY claude \
       -p --output-format json \
-      --model "$(model_of "$spec")" \
+      --model "$(model_of "$spec")" "${args[@]}" \
       --dangerously-skip-permissions \
       -- "$PROMPT_TEXT" ) \
     < /dev/null > "$CLAUDE_RESULTS.turn" 2>> "$LOG_FILE"
@@ -1108,11 +1117,12 @@ run_claude_fresh() {
 }
 
 run_claude_continue() {
-  local spec="$1" message="$2"
+  local spec="$1" message="$2" args=()
   [ -z "$CLAUDE_SESSION_ID" ] && { echo "[dispatch] claude: no session id to resume" >&2; return 1; }
+  while IFS= read -r a; do args+=("$a"); done < <(claude_effort_args "$spec")
   ( cd "$DIR" && "${TIMEOUT_PREFIX[@]}" "${BUILDER_ENV[@]}" env -u ANTHROPIC_API_KEY claude \
       -p --output-format json --resume "$CLAUDE_SESSION_ID" \
-      --model "$(model_of "$spec")" \
+      --model "$(model_of "$spec")" "${args[@]}" \
       --dangerously-skip-permissions \
       -- "$message" ) \
     < /dev/null > "$CLAUDE_RESULTS.turn" 2>> "$LOG_FILE"
@@ -1142,6 +1152,7 @@ capture_builder_turn() {
   [ -f "$CODEX_EVENTS" ] && events_mark="$(wc -c < "$CODEX_EVENTS" | tr -d ' ')"
   rm -f "$CLAUDE_RESULTS.turn"
   "$@" > "$out"; ec=$?
+  [ "$ec" -eq 124 ] && TIMED_OUT=true
   # Classify BEFORE the report is appended to the log: everything after log_mark is this
   # turn's backend stderr, never the builder's own prose.
   if [ "$ec" -ne 0 ] || [ ! -s "$out" ]; then
@@ -1251,6 +1262,15 @@ run_fresh_stall_guarded() {
     # retry would be refused identically. Report it; the caller exits 30.
     if [ -n "$BACKEND_UNAVAILABLE" ]; then
       [ "$ec" -eq 0 ] && ec=1
+      return "$ec"
+    fi
+
+    # Killed by DISPATCH_TIMEOUT, not stalled. `claude -p --output-format json` prints only when
+    # it finishes, so a run cut off mid-task is silent too; re-running it from scratch would
+    # spend the whole cap again on a half-edited tree. Leave it to the fallback / the PM.
+    if [ "$ec" -eq 124 ]; then
+      echo "[dispatch] $m hit the ${DISPATCH_TIMEOUT}s wall-clock cap with no output — timed out, not a stall; no same-model retry." >&2
+      echo "[dispatch] --- $m timed out after ${DISPATCH_TIMEOUT}s at $(date) ---" >> "$LOG_FILE"
       return "$ec"
     fi
 
@@ -1446,8 +1466,8 @@ while true; do
   fi
 
   echo "[dispatch] verify failed (attempt $attempt/$MAX_ATTEMPTS). Feeding error back to $ACTIVE_MODEL." >&2
-  FEEDBACK="$(printf 'The verification command failed. Fix the code so it passes, then stop.\n\nCommand:\n%s\n\nOutput (tail):\n%s\n' \
-    "$VERIFY_CMD" "$(tail -c 8000 "$VERIFY_OUT")")"
+  FEEDBACK="$(printf 'The verification command failed. Fix the code so it passes, then stop.\n\nCommand:\n%s\n\nOutput (last 8000 of %s bytes; full output: %s):\n%s\n' \
+    "$VERIFY_CMD" "$(wc -c < "$VERIFY_OUT" | tr -d ' ')" "$VERIFY_OUT" "$(tail -c 8000 "$VERIFY_OUT")")"
 
   # Unlike STALL_OUT this is only a relay file, not a stall signal; remove it immediately so
   # the human log and the machine-readable aggregate remain the run's retained records.

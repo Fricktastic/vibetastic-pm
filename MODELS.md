@@ -359,9 +359,11 @@ offload lane). Context/prices verified on OpenRouter 2026-06-29.
 
 | Model slug | $ in | $ out | Ctx | Notes |
 |------------|------|-------|-----|-------|
-| `opus` / `claude-opus-4.8` | 5.00 | 25.00 | 1M | Subscription only (Architect; Gate-2 re-spec). **Never via API/opencode.** |
+| `opus` / `claude-opus-5-6` | 4.00 | 20.00 | 1M | Subscription only (Architect; Gate-2 re-spec). **Never via API/opencode.** `opus` is a **floating alias**, like `sonnet`. |
+| `claude-opus-4.8` | 5.00 | 25.00 | 1M | Subscription only. Previous generation — keep listed so historical records still validate. |
 | `fable` / `claude-fable-5` | 10.00 | 50.00 | — | Adviser-escalation only (§ Orchestrator). **Policy-restricted from security work** — never review or adjudicate a `security: true` task |
 | `sonnet` | 2.00 | 10.00 | 1M | Subscription only (PM + Tech Lead default). **Floating alias** — the claude CLI resolves it to the current default Sonnet, so cost.jsonl records written as `sonnet` are not pinned to a version. |
+| `claude-sonnet-5-6` | 2.00 | 10.00 | 1M | Subscription only. Pinned, current generation. |
 | `claude-sonnet-5` | 2.00 | 10.00 | 1M | Subscription only. Pinned. Observed 3/3 in the field 2026-08. |
 | `claude-sonnet-4.6` | 3.00 | 15.00 | 1M | Subscription only. Pinned, previous generation — keep listed so historical `sonnet`-era records and any pinned dispatch still validate. |
 | `haiku` / `claude-haiku-5-5` | 0.10 | 0.50 | — | Subscription only (commit subagent / mechanical steps). Released 2026-10-07, on subscription. **Tiered:** $ shown are the ≤100K-prompt rates; >100K is 0.50 / 2.50 (cache read 0.01 / 0.05, write 0.125 / 0.625). **Floating alias** like `sonnet`. Claude `fast`-tier candidate pending field test (§ Claude tier column) |

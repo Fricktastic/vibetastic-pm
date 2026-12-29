@@ -259,6 +259,28 @@ if [ "$got" = 1 ] && [ "$(wc -l < "$STALL_CALLS" | tr -d ' ')" = 2 ] \
 else
   fail "empty-fresh stall guard (dispatch exit $got)"
 fi
+
+# A claude run killed by the wall-clock cap is silent (JSON is printed only at the end). It is
+# a timeout, not a stall: no same-model retry, and cost.jsonl says so.
+TO_LOGS="$DISPATCH_TMP/timeout-logs"; TO_CALLS="$DISPATCH_TMP/timeout-calls"
+cat > "$DISPATCH_BIN/claude" <<'SH'
+#!/bin/bash
+printf 'call\n' >> "$FAKE_CALLS"
+exec sleep 20
+SH
+if command -v timeout >/dev/null 2>&1; then
+  PATH="$DISPATCH_BIN:$PATH" FAKE_CALLS="$TO_CALLS" OPENCODE_DISPATCH_TIMEOUT=1 \
+    OPENCODE_DISPATCH_LOG_DIR="$TO_LOGS" bash dispatch.sh --read-only --backend claude sonnet \
+    "$DISPATCH_PROJECT" "$DISPATCH_TMP/task-T998.md" > /dev/null 2>&1
+  got=$?
+  if [ "$got" = 1 ] && [ "$(wc -l < "$TO_CALLS" | tr -d ' ')" = 1 ] \
+    && grep -q '"stall_retries":0' "$TO_LOGS/cost.jsonl" \
+    && grep -q '"timed_out":true' "$TO_LOGS/cost.jsonl"; then
+    pass "a timed-out claude run is recorded as timed out, never stall-retried"
+  else
+    fail "claude timeout handling (dispatch exit $got)"
+  fi
+fi
 rm -rf "$DISPATCH_TMP"
 
 echo "[selftest] frontmatter prompts are never parsed as CLI options (issue #49)"
