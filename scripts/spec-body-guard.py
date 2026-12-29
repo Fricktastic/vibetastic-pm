@@ -69,12 +69,14 @@ ADVICE = (
     "intake on gamedaytastic (issue #39).\n"
     "\n"
     "Do one of these instead:\n"
-    "  - Register the task: grep out only the YAML block, e.g.\n"
-    "      sed -n '/TECH_LEAD_RESULT_START/,$p' <file>\n"
+    "  - Register the task: use the YAML block the Tech Lead returned in its reply. It is\n"
+    "    not in the spec file.\n"
     "  - Confirm the Tech Lead actually wrote it:  test -s <file>\n"
     "  - Need a specific fact from the spec? Read with an explicit small limit, or ask the\n"
     "    critic/reviewer dispatch — both already read it from disk at cheap-tier cost.\n"
-    "  - Genuinely need the whole body: set SPEC_BODY_GUARD_OFF=1 and say why in TASK_LOG."
+    "  - Genuinely need the whole body: ask the operator to relaunch the session with\n"
+    "    SPEC_BODY_GUARD_OFF=1, and say why in TASK_LOG. This hook reads the session's own\n"
+    "    environment, so setting it inside a Bash command does nothing."
 )
 
 
