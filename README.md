@@ -120,7 +120,8 @@ Advisory (a rule or prompt, nothing refuses):
 - `prompts/` - prompt templates for each role (architect, designer, tech lead, reviewer, critic)
 - `scripts/` - support scripts: review and merge gates (`review_gate.py`, `merge_gate.py`),
   project policy, plan linting, cost reporting, screenshotting
-- `Docs/` - the upgrade guide, a worked project-policy example, design history
+- `Docs/` - the upgrade guide, a worked project-policy example, the evidence behind the model
+  tiers and rules, the View contract, design history
 
 ## Setup
 

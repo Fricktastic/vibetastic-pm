@@ -581,8 +581,9 @@ for l in lines[start+1:]:
 # within-rung effort bumps (sol@low -> @medium -> @high, all the `heavy` rung) still match.
 if [ -n "$TIER" ]; then
   EXPECTED_MODEL="$(tier_expected_model "$BACKEND" "$TIER")"
-  # On the claude backend the alias and the pinned slug are one lane — MODELS.md § Field
-  # results: "One model, two names — the CLI alias `sonnet` resolves to `claude-sonnet-5`".
+  # On the claude backend the alias and the pinned slug are one lane —
+  # Docs/model-history.md § Field results: "One model, two names — the CLI alias `sonnet`
+  # resolves to `claude-sonnet-5`".
   # PLAN.md tasks legitimately carry either, so normalise before comparing or the check
   # rejects correct dispatches.
   ACTUAL_MODEL="$(model_of "$MODEL")"
