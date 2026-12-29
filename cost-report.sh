@@ -49,8 +49,19 @@ def price_for(model):
     # last path segment (e.g. openrouter/anthropic/claude-opus-4.8 -> claude-opus-4.8)
     return prices.get(model.rsplit("/", 1)[-1])
 
+# Claude reports cache writes apart from input_tokens, and they are most of its fresh intake.
+# Claude rows written before the field existed did not measure it: say so, don't imply zero.
+def add_cache_write(acc, r):
+    v = r.get("cache_creation_tokens")
+    if isinstance(v, int): acc["cwrite"] += v
+    elif r.get("backend") == "claude": acc["cwrite_missing"] += 1
+
+def cache_write(acc):
+    gap = f" (unrecorded in {acc['cwrite_missing']} of {acc['runs']})" if acc["cwrite_missing"] else ""
+    return f"cache-write={acc['cwrite']:,}{gap}"
+
 # --- Aggregate journal records without merging providers, roles, or models ---
-agg = defaultdict(lambda: {"runs":0,"attempts":0,"dur":0,"in":0,"out":0,"cache":0,"fails":0,"cost":0.0,"costed":0})
+agg = defaultdict(lambda: {"runs":0,"attempts":0,"dur":0,"in":0,"out":0,"cache":0,"cwrite":0,"cwrite_missing":0,"fails":0,"cost":0.0,"costed":0})
 # Primary reliability: keyed by the ORIGINALLY-requested primary model (r["primary_model"]),
 # so a primary that failed and was rescued by its fallback is counted against the PRIMARY,
 # not attributed to the fallback in `model`. "rescued" = the dispatch needed a same-model
@@ -81,6 +92,7 @@ if os.path.exists(cost_jsonl):
         if isinstance(r.get("input_tokens"), int):  a["in"]  += r["input_tokens"]
         if isinstance(r.get("output_tokens"), int): a["out"] += r["output_tokens"]
         if isinstance(r.get("cache_read_tokens"), int): a["cache"] += r["cache_read_tokens"]
+        add_cache_write(a, r)
         if isinstance(r.get("cost_usd"), (int, float)):
             a["cost"] += r["cost_usd"]; a["costed"] += 1
         # verify_passed: false = verify exhausted; null/absent = no verifier configured (not a failure)
@@ -114,7 +126,7 @@ def est(model, tin, tout):
 # --- Weekly burn proxy for subscription backends (codex weekly cap; claude 5h windows) ---
 # Codex exposes no in-band quota figure: tokens (esp. reasoning) are a PROXY for weekly-cap
 # burn. Reconcile against the ChatGPT usage UI — this report paces, it is not authoritative.
-weekly = defaultdict(lambda: {"runs":0,"in":0,"out":0,"reason":0,"cache":0,"quota":0})
+weekly = defaultdict(lambda: {"runs":0,"in":0,"out":0,"reason":0,"cache":0,"cwrite":0,"cwrite_missing":0,"quota":0})
 if os.path.exists(cost_jsonl):
     import datetime
     for line in open(cost_jsonl):
@@ -133,6 +145,7 @@ if os.path.exists(cost_jsonl):
         for k, f in (("in","input_tokens"),("out","output_tokens"),
                      ("reason","reasoning_tokens"),("cache","cache_read_tokens")):
             if isinstance(r.get(f), int): w[k] += r[f]
+        add_cache_write(w, r)
         explicit = r.get("quota_proxy_tokens")
         if isinstance(explicit, int) and not isinstance(explicit, bool) and explicit >= 0:
             w["quota"] += explicit
@@ -149,7 +162,7 @@ if not weekly:
     print("  (no codex/claude dispatch records yet)")
 for (be, wk), w in sorted(weekly.items(), key=lambda kv: (kv[0][1], kv[0][0])):
     print(f"  {wk}  {be:7s} runs={w['runs']}  in={w['in']:,}  out={w['out']:,}  "
-          f"reasoning={w['reason']:,}  cache={w['cache']:,}  quota={w['quota']:,}")
+          f"reasoning={w['reason']:,}  cache={w['cache']:,}  {cache_write(w)}  quota={w['quota']:,}")
 print()
 
 # --- Burn-gate audit: every gpt-5.6-sol@high dispatch must log the burn-proxy it consulted ---
@@ -194,7 +207,7 @@ if not _orchestrator:
     print("  (no partner records — is the Stop hook wired? see setup.sh)")
 for (backend, role, model), a in sorted(_orchestrator.items()):
     print(f"  {backend}: {model} [{role}]: sessions={a['runs']}  "
-          f"in={a['in']:,}  out={a['out']:,}  cache={a['cache']:,}")
+          f"in={a['in']:,}  out={a['out']:,}  cache={a['cache']:,}  {cache_write(a)}")
 print()
 
 print("=== Builder dispatches (from logs/cost.jsonl) ===")
@@ -219,7 +232,7 @@ for (backend, role, model), a in sorted(builders.items()):
     if d: total += d
     print(f"  {label}")
     print(f"     runs={a['runs']}  verify-fails={a['fails']}  attempts={a['attempts']}  "
-          f"wall={a['dur']}s  in={a['in']:,}  out={a['out']:,}  cache={a['cache']:,}  {dollar}")
+          f"wall={a['dur']}s  in={a['in']:,}  out={a['out']:,}  cache={a['cache']:,}  {cache_write(a)}  {dollar}")
 if total:
     print(f"  ── Metered (OpenRouter) total: ${total:,.4f}")
 
