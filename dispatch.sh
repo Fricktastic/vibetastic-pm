@@ -1096,11 +1096,18 @@ print(r.get('session_id',''))" "$CLAUDE_RESULTS.turn" 2>/dev/null || true)"
   [ -n "$sid" ] && CLAUDE_SESSION_ID="$sid"
 }
 
+# `sonnet@low` -> `--effort low`. No suffix leaves the CLI's own default.
+claude_effort_args() {
+  local eff; eff="$(effort_of "$1")"
+  [ -n "$eff" ] && printf -- '--effort\n%s\n' "$eff"
+}
+
 run_claude_fresh() {
-  local spec="$1"
+  local spec="$1" args=()
+  while IFS= read -r a; do args+=("$a"); done < <(claude_effort_args "$spec")
   ( cd "$DIR" && "${TIMEOUT_PREFIX[@]}" "${BUILDER_ENV[@]}" env -u ANTHROPIC_API_KEY claude \
       -p --output-format json \
-      --model "$(model_of "$spec")" \
+      --model "$(model_of "$spec")" "${args[@]}" \
       --dangerously-skip-permissions \
       -- "$PROMPT_TEXT" ) \
     < /dev/null > "$CLAUDE_RESULTS.turn" 2>> "$LOG_FILE"
@@ -1110,11 +1117,12 @@ run_claude_fresh() {
 }
 
 run_claude_continue() {
-  local spec="$1" message="$2"
+  local spec="$1" message="$2" args=()
   [ -z "$CLAUDE_SESSION_ID" ] && { echo "[dispatch] claude: no session id to resume" >&2; return 1; }
+  while IFS= read -r a; do args+=("$a"); done < <(claude_effort_args "$spec")
   ( cd "$DIR" && "${TIMEOUT_PREFIX[@]}" "${BUILDER_ENV[@]}" env -u ANTHROPIC_API_KEY claude \
       -p --output-format json --resume "$CLAUDE_SESSION_ID" \
-      --model "$(model_of "$spec")" \
+      --model "$(model_of "$spec")" "${args[@]}" \
       --dangerously-skip-permissions \
       -- "$message" ) \
     < /dev/null > "$CLAUDE_RESULTS.turn" 2>> "$LOG_FILE"
