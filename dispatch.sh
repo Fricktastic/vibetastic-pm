@@ -54,9 +54,9 @@
 #   If <branch> is already checked out in ANY existing worktree (e.g. a fixup dispatch with a
 #   different prompt name onto the same PR branch), that worktree is reused instead of
 #   attempting a colliding `worktree add`.
-#   Builder credential stripping: worktree dispatches run opencode with GH_TOKEN/GITHUB_TOKEN
-#   unset and GH_CONFIG_DIR pointed at an empty dir, and the worktree's remote.origin.pushurl
-#   set (per-worktree config) to an invalid URL — builders cannot push or open PRs; the PM
+#   Builder credential stripping: every dispatch (read-only included) runs its CLI with
+#   GH_TOKEN/GITHUB_TOKEN unset and GH_CONFIG_DIR pointed at an empty dir; a worktree dispatch
+#   also has the worktree's remote.origin.pushurl set (per-worktree config) to an invalid URL — builders cannot push or open PRs; the PM
 #   pushes from the live checkout, or unsets the worktree pushurl first.
 #   opencode and the verifier both run inside the worktree, so the human's working tree and
 #   any uncommitted work are untouchable, parallel dispatches can't collide, and opencode's
@@ -748,6 +748,10 @@ DIR_ABS="$(cd "$DIR" 2>/dev/null && pwd || echo "$DIR")"
 
 # --- Worktree isolation: builders never touch the live checkout ---
 BUILDER_ENV=(env -u PM_ORCHESTRATOR_TOKEN -u PM_ORCHESTRATOR_SESSION -u PM_ORCHESTRATOR_PROVIDER -u PM_DIR)
+# Every dispatched run is gh-unauthenticated, read-only roles included: the read-only check
+# compares the tree, so it cannot see a push, a PR or an issue comment.
+BUILDER_GH_DIR="$(mktemp -d)"
+BUILDER_ENV+=( -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$BUILDER_GH_DIR")
 if [ -n "$WORKTREE_BRANCH" ]; then
   WT_ROOT="$(dirname "$DIR_ABS")/$(basename "$DIR_ABS")-worktrees"
   WT_PATH="${WT_ROOT}/$(worktree_dirname "$WORKTREE_BRANCH")"
@@ -785,13 +789,10 @@ if [ -n "$WORKTREE_BRANCH" ]; then
   echo "[dispatch] worktree: $WT_PATH (branch ${WORKTREE_BRANCH})" >&2
 
   # Builders must not push or open PRs (issue #3) — the PM owns PR opening (dispatch.md).
-  # Enforce structurally, not by prompt: run opencode with gh unauthenticated (tokens unset,
-  # GH_CONFIG_DIR pointed at an empty dir) and poison this worktree's pushurl so `git push`
-  # fails fast. The pushurl is per-worktree config, so the live checkout and other worktrees
+  # Enforce structurally, not by prompt: gh is already unauthenticated (BUILDER_ENV above);
+  # also poison this worktree's pushurl so `git push` fails fast. The pushurl is per-worktree config, so the live checkout and other worktrees
   # are unaffected; the PM pushes from the live checkout (`git -C <project-dir> push origin
   # <branch>`) or unsets it first (`git -C <wt> config --worktree --unset remote.origin.pushurl`).
-  BUILDER_GH_DIR="$(mktemp -d)"
-  BUILDER_ENV+=( -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$BUILDER_GH_DIR")
   git -C "$WT_PATH" config extensions.worktreeConfig true 2>/dev/null || true
   git -C "$WT_PATH" config --worktree remote.origin.pushurl \
     "https://invalid.invalid/push-disabled-by-dispatch" 2>/dev/null \
