@@ -802,7 +802,7 @@ fi
 HEAD_BEFORE="$(git -C "$DIR_ABS" rev-parse HEAD 2>/dev/null || true)"
 
 emit_cost() {
-  local code="$1" end_epoch dur verify_passed row cost_usd in_tok out_tok cache_tok reason_tok quota_tok
+  local code="$1" end_epoch dur verify_passed row cost_usd in_tok out_tok cache_tok cache_new_tok reason_tok quota_tok
   end_epoch="$(date +%s)"
   dur=$(( end_epoch - START_EPOCH ))
   if [ -z "$VERIFY_CMD" ]; then
@@ -816,7 +816,7 @@ emit_cost() {
   local verify_scope=verify_cmd acceptance=null
   { $READ_ONLY || [ -z "$VERIFY_CMD" ]; } && verify_scope=none
   [ -n "$ACCEPTANCE_STATE" ] && acceptance="\"$ACCEPTANCE_STATE\""
-  cost_usd=null; in_tok=null; out_tok=null; cache_tok=null; reason_tok=null
+  cost_usd=null; in_tok=null; out_tok=null; cache_tok=null; cache_new_tok=null; reason_tok=null
   case "$BACKEND" in
     opencode)
       if command -v sqlite3 >/dev/null 2>&1 && [ -r "$OPENCODE_DB" ]; then
@@ -849,7 +849,7 @@ print(f'{i}|{o}|{c}|{r}')" "$CODEX_EVENTS" 2>/dev/null)"
       if [ -r "$CLAUDE_RESULTS" ]; then
         row="$(python3 -c "
 import json,sys
-d=json.JSONDecoder(); s=open(sys.argv[1]).read(); i=o=c=0; pos=0
+d=json.JSONDecoder(); s=open(sys.argv[1]).read(); i=o=c=w=0; pos=0
 while pos < len(s):
     s2=s[pos:].lstrip()
     if not s2: break
@@ -859,21 +859,21 @@ while pos < len(s):
     pos=end
     u=obj.get('usage',{}) if isinstance(obj,dict) else {}
     i+=u.get('input_tokens',0); o+=u.get('output_tokens',0)
-    c+=u.get('cache_read_input_tokens',0)
-print(f'{i}|{o}|{c}')" "$CLAUDE_RESULTS" 2>/dev/null)"
-        [ -n "$row" ] && IFS='|' read -r in_tok out_tok cache_tok <<< "$row"
+    c+=u.get('cache_read_input_tokens',0); w+=u.get('cache_creation_input_tokens',0) or 0
+print(f'{i}|{o}|{c}|{w}')" "$CLAUDE_RESULTS" 2>/dev/null)"
+        [ -n "$row" ] && IFS='|' read -r in_tok out_tok cache_tok cache_new_tok <<< "$row"
       fi ;;
   esac
   quota_tok=null
   if [[ "$in_tok" =~ ^[0-9]+$ ]] && [[ "$out_tok" =~ ^[0-9]+$ ]]; then
     quota_tok=$((in_tok + out_tok))
   fi
-  printf '{"ts":"%s","role":"%s","backend":"%s","prompt":"%s","model":"%s","primary_model":"%s","fallback_used":%s,"stall_retries":%s,"tier":%s,"attempts":%s,"verify_passed":%s,"verify_scope":"%s","acceptance":%s,"exit":%s,"duration_s":%s,"cost_usd":%s,"input_tokens":%s,"output_tokens":%s,"cache_read_tokens":%s,"reasoning_tokens":%s,"burn_proxy":%s,"quota_proxy_tokens":%s,"log":"%s"}\n' \
+  printf '{"ts":"%s","role":"%s","backend":"%s","prompt":"%s","model":"%s","primary_model":"%s","fallback_used":%s,"stall_retries":%s,"tier":%s,"attempts":%s,"verify_passed":%s,"verify_scope":"%s","acceptance":%s,"exit":%s,"duration_s":%s,"cost_usd":%s,"input_tokens":%s,"output_tokens":%s,"cache_read_tokens":%s,"cache_creation_tokens":%s,"reasoning_tokens":%s,"burn_proxy":%s,"quota_proxy_tokens":%s,"log":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PM_ROLE:-opencode}" "$BACKEND" "$(basename "$PROMPT_FILE")" "$ACTIVE_MODEL" \
     "$MODEL" "$FALLBACK_USED" "${STALL_RETRIES_USED:-0}" \
     "$([ -n "$TIER" ] && printf '"%s"' "$TIER" || echo null)" \
     "${ATTEMPTS_USED:-1}" "$verify_passed" "$verify_scope" "$acceptance" "$code" "$dur" \
-    "${cost_usd:-null}" "${in_tok:-null}" "${out_tok:-null}" "${cache_tok:-null}" "${reason_tok:-null}" \
+    "${cost_usd:-null}" "${in_tok:-null}" "${out_tok:-null}" "${cache_tok:-null}" "${cache_new_tok:-null}" "${reason_tok:-null}" \
     "${BURN_PROXY:-null}" "$quota_tok" \
     "$(basename "$LOG_FILE")" | python3 "$DISPATCH_HERE/scripts/append-cost.py" "$LOG_DIR" || echo "[dispatch] cost telemetry append failed" >&2
 }
