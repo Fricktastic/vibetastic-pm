@@ -465,7 +465,7 @@ target without booting a simulator.
 PREAMBLE_CODEX
   fi
   cat <<'PREAMBLE_ALL'
-Test **execution** is not yours. It happens outside your sandbox: dispatch.sh runs the
+Test **execution** is not yours. It happens outside your run: dispatch.sh runs the
 project's verify command in the parent shell after your turn and feeds any failure back to
 you for correction, and the orchestrator runs the real suite on real hardware.
 
@@ -1466,8 +1466,8 @@ while true; do
   fi
 
   echo "[dispatch] verify failed (attempt $attempt/$MAX_ATTEMPTS). Feeding error back to $ACTIVE_MODEL." >&2
-  FEEDBACK="$(printf 'The verification command failed. Fix the code so it passes, then stop.\n\nCommand:\n%s\n\nOutput (tail):\n%s\n' \
-    "$VERIFY_CMD" "$(tail -c 8000 "$VERIFY_OUT")")"
+  FEEDBACK="$(printf 'The verification command failed. Fix the code so it passes, then stop.\n\nCommand:\n%s\n\nOutput (last 8000 of %s bytes; full output: %s):\n%s\n' \
+    "$VERIFY_CMD" "$(wc -c < "$VERIFY_OUT" | tr -d ' ')" "$VERIFY_OUT" "$(tail -c 8000 "$VERIFY_OUT")")"
 
   # Unlike STALL_OUT this is only a relay file, not a stall signal; remove it immediately so
   # the human log and the machine-readable aggregate remain the run's retained records.
