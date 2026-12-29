@@ -61,7 +61,7 @@ def headings(path):
 
 def default_files(root):
     patterns = ('*.md', '*.sh', 'prompts/*.md', 'scripts/*.py', 'scripts/*.sh',
-                '.claude/rules/*.md', 'Docs/**/*.md')
+                '.claude/rules/*.md', 'playbooks/*.md', 'Docs/**/*.md')
     files = set()
     for pattern in patterns:
         files.update(p for p in root.glob(pattern) if p.is_file())

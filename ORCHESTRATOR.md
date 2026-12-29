@@ -13,6 +13,10 @@ mechanics in `.claude/rules/{lifecycle,state,dispatch,economy,pm-scope}.md` unde
 that directory name is historical. The shared rules apply to both providers.
 Harness-specific tool names are translated as described below.
 
+Rules for a single step live in `framework/playbooks/` and are read when the step starts, not at
+startup. The project hook refuses the step's first command until its playbook has been read whole
+in this session, and asks again after a compaction. Pilot: `playbooks/critique.md` only.
+
 ## Start and finish a session
 
 Install once, or rerun the additive installer after a framework update:
@@ -179,7 +183,7 @@ UNMET` (not green, not a failure — route it per `.claude/rules/dispatch.md`, i
 30 backend unavailable (next legal backend);
 31 ownership/routing/reconciliation blocked, or a review gate refused the run — critique
 not yet adjudicated, or a critique / reviewer-fixup round cap reached (**do not** increment
-failure_count; resolve or escalate per `.claude/rules/dispatch.md` § Round caps).
+failure_count; resolve or escalate per `playbooks/critique.md` § Round caps).
 Only true failures after the configured ladder is exhausted trigger the failure rules.
 
 ## Gates that remain unchanged

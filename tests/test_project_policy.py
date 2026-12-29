@@ -191,8 +191,10 @@ class PolicyTests(unittest.TestCase):
         for name in ("orchestrator-hook.py", "orchestrator-state.py", "plan-update.py", "pm_state.py",
                      "plan-lint.sh", "log-partner-burn.py", "partner_telemetry.py", "append-cost.py",
                      "orchestrator-routing.py", "dispatch-role.py", "spec-body-guard.py", "view_contract.py", "export-view-contract.py",
-                     "handoff-volatile-hook.py"):
+                     "handoff-volatile-hook.py", "playbook_gate.py"):
             (framework / "scripts" / name).write_text("# fixture\n")
+        (framework / "playbooks").mkdir()
+        (framework / "playbooks/critique.md").write_text("# fixture\n")
         self.write_project("critic_round_cap: 1\n", "## Risk triggers\n- audio ownership\n")
         before = (self.pm / "PROJECT.md").read_bytes()
         result = subprocess.run([sys.executable, SCRIPTS / "install-orchestrators.py", "--pm-dir",

@@ -469,7 +469,7 @@ adjudicate` (`proceed`, or an operator `override` with a reason); until it does,
 `dispatch.sh` refuses the build with exit 31. Critique rounds (default 2) and reviewer fixup
 rounds (default 3) are capped per task in `PROJECT.md`; at the cap the next round is refused
 and the operator chooses redesign, override or abort. Exit 31 never counts as a failure.
-See `.claude/rules/dispatch.md` § Round caps. For a bug fix the critic also checks the
+See `playbooks/critique.md` § Round caps. For a bug fix the critic also checks the
 spec's Evidence and blocks one that is missing or only reasoning from source (issue #46).
 
 **Merge gate.** Nothing merges through a plain `gh pr merge`. `scripts/merge_gate.py` records

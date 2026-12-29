@@ -131,7 +131,7 @@ motivation**, labelled exactly as below:
     compiler or verifier output, or a failing test that pins the branch taken and the values
     it was taken on. With this, state the root cause in one paragraph, cite the artifact and
     go straight to the change. Do not commission more diagnosis to confirm what the artifact
-    already shows (`.claude/rules/dispatch.md` § Round caps, `[0h]`).
+    already shows (`playbooks/critique.md` § Round caps, `[0h]`).
   - *reasoning from source* — however convincing. It never qualifies, and neither does an
     artifact that shows only the symptom recurring. If this is all you have, **do not spec the
     fix.** Spec an instrumentation task instead: log the branch taken and the values it was

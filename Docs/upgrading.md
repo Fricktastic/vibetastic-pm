@@ -99,7 +99,7 @@ or while the latest one carries a `[BLOCKING-PLAN]` finding. Never self-approve 
       `fixup-T0XX*.md`, or pass `--task T0XX`. The gates find the task from the name; a
       prompt they cannot attribute is not gated or counted.
 - [ ] Gate reviews pass `--role critic|reviewer --author-model <actual-model>` (plus
-      `--security` when applicable) — `.claude/rules/dispatch.md` § Pre-Build Critique.
+      `--security` when applicable) — `playbooks/critique.md` § Procedure.
 
 ## 6. Every build dispatch needs `--worktree`
 
@@ -241,6 +241,16 @@ $G merge        --task T0XX --dir "$WT" --base "$BASE" --pr <n> --repo <org/repo
 
 The full vocabulary is in the `TASK_LOG.md` template header (also `critic_returned`,
 `critic_override`, `lessons_consolidated`).
+
+## 13. Critique rules load on demand (pilot)
+
+The critique and round-cap rules moved to `playbooks/critique.md`. The first `dispatch.sh --role
+critic`, `review_gate.py adjudicate` or `review_gate.py override-cap` in a session is refused
+once by the PreToolUse hook, which names the file to read; run it again after reading. It asks
+again after a compaction or `/clear`. The hook configuration is unchanged from step 1.
+
+- [ ] To turn the check off, launch the session with `PLAYBOOK_GATE_OFF=1`.
+- [ ] `logs/orchestrator-hooks.jsonl` rows carry `playbook: critique:blocked|read|allowed`.
 
 ## Exit codes you'll now see
 

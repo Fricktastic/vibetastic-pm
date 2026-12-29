@@ -11,6 +11,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import playbook_gate
+
 
 DIRECT_PLAN_PATCH = re.compile(
     r"^\*\*\*\s+(?:(?:Update|Add|Delete) File|Move to):\s*(.+?)\s*$", re.MULTILINE
@@ -65,7 +68,8 @@ def installed_config(pm_dir, provider):
     return value, framework_dir, hashlib.sha256(config_bytes).hexdigest()
 
 
-def append_evidence(pm_dir, provider, payload, outcome, exit_code, config_sha256, schema_version):
+def append_evidence(pm_dir, provider, payload, outcome, exit_code, config_sha256, schema_version,
+                    playbook=None):
     record = {
         "ts": now(),
         "provider": provider,
@@ -81,6 +85,8 @@ def append_evidence(pm_dir, provider, payload, outcome, exit_code, config_sha256
         "config_sha256": config_sha256,
         "config_schema_version": schema_version,
     }
+    if playbook:
+        record["playbook"] = playbook
     log_dir = pm_dir / "logs"
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -203,6 +209,20 @@ def check_owner(pm_dir, framework_dir, provider):
 READ_ONLY_TOOLS = {"Read", "read_file"}
 
 
+def check_playbook(pm_dir, framework_dir, payload):
+    """Return (allowed, evidence label). Fails open: dispatch.sh still enforces the gates."""
+    try:
+        message, label = playbook_gate.check(
+            pm_dir, framework_dir, payload, normalized_tool_input(payload))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[orchestrator-hook] playbook gate skipped: {exc}", file=sys.stderr)
+        return True, "error"
+    if message:
+        print(message, file=sys.stderr)
+        return False, label
+    return True, label
+
+
 def pre_tool_use(pm_dir, framework_dir, provider, payload):
     # Read-only inspection needs no ownership (ORCHESTRATOR.md); mutation-capable tools do.
     read_only = payload.get("tool_name") in READ_ONLY_TOOLS
@@ -300,15 +320,21 @@ def main(argv=None):
     event = payload.get("hook_event_name")
     if event not in ("PreToolUse", "PostToolUse", "Stop"):
         return 0
+    playbook = None
     if event == "PreToolUse":
         exit_code, outcome = pre_tool_use(pm_dir, framework_dir, args.provider, payload)
+        # Last, so a call refused for another reason never records a read that did not happen.
+        if exit_code == 0:
+            allowed, playbook = check_playbook(pm_dir, framework_dir, payload)
+            if not allowed:
+                exit_code, outcome = 2, "blocked"
     elif event == "PostToolUse":
         exit_code, outcome = post_tool_use(pm_dir, framework_dir)
     else:
         exit_code, outcome = stop(framework_dir, args.provider, pm_dir, payload)
     append_evidence(
         pm_dir, args.provider, payload, outcome, exit_code,
-        config_sha256, marker["schema_version"],
+        config_sha256, marker["schema_version"], playbook,
     )
     return exit_code
 

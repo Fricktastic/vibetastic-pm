@@ -176,7 +176,7 @@ blockers are pre-existent. `ERROR` if you could not read the plan.
 You are not being asked to be softer — you are being asked to converge. Each task gets a
 fixed number of critique rounds (the project's `critic_round_cap`, default **2**, stated in
 the policy above); `dispatch.sh` refuses the next one and the orchestrator escalates to the
-operator (framework `.claude/rules/dispatch.md` § Round caps). A finding you could have raised
+operator (framework `playbooks/critique.md` § Round caps). A finding you could have raised
 in round 1 and raise in the last round arrives after the decision has been taken out of your
 hands.
 

@@ -117,6 +117,7 @@ Advisory (a rule or prompt, nothing refuses):
   it against a verify command
 - `setup.sh` - one-time setup for a new `<project>-pm/` directory
 - `.claude/rules/` - the mechanics behind lifecycle, dispatch, state, and token economy
+- `playbooks/` - rules for one step, read when it starts (pilot: critique)
 - `prompts/` - prompt templates for each role (architect, designer, tech lead, reviewer, critic)
 - `scripts/` - support scripts: review and merge gates (`review_gate.py`, `merge_gate.py`),
   project policy, plan linting, cost reporting, screenshotting
