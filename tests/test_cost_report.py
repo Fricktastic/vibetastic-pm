@@ -100,6 +100,29 @@ class CostReportTests(unittest.TestCase):
         self.assertIn("reasoning=14", weekly_line)
         self.assertIn("cache=64", weekly_line)
 
+    def test_cache_writes_are_shown_and_missing_claude_rows_are_flagged(self):
+        common = {"ts": "2026-12-29T12:00:00Z", "backend": "claude", "model": "sonnet",
+                  "input_tokens": 1, "output_tokens": 2, "cache_read_tokens": 3}
+        rows = [
+            dict(common, role="opencode", cache_creation_tokens=4000),
+            dict(common, role="opencode"),
+            dict(common, role="partner", cache_creation_tokens=500),
+            dict(common, role="opencode", backend="codex", model="gpt-6-luna"),
+        ]
+
+        result = self.run_report(rows)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        week = next(l for l in lines if "2026-W53" in l and "claude" in l)
+        self.assertIn("cache-write=4,500 (unrecorded in 1 of 3)  quota=9", week)
+        partner = next(l for l in lines if "claude: sonnet [partner]" in l)
+        self.assertTrue(partner.endswith("cache-write=500"), partner)
+        builder = lines[lines.index("  claude: sonnet [opencode]") + 1]
+        self.assertIn("cache-write=4,000 (unrecorded in 1 of 2)", builder)
+        codex = lines[lines.index("  codex: gpt-6-luna [opencode]") + 1]
+        self.assertIn("cache-write=0  (subscription", codex)
+
 
 if __name__ == "__main__":
     unittest.main()
